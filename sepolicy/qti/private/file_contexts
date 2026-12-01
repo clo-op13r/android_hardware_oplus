@@ -1,2 +1,5 @@
 # Horae
 /system_ext/bin/horae    u:object_r:horae_exec:s0
+
+# eSIM switcher
+/system_ext/bin/esimswitcher    u:object_r:esimswitcher_exec:s0
