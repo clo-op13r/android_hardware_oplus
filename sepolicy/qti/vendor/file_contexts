@@ -17,6 +17,7 @@
 /vendor/bin/hw/vendor\.oplus\.hardware\.cameraMDM@1\.0-service                  u:object_r:vendor_hal_cameraMDM_default_exec:s0
 /vendor/bin/hw/vendor\.oplus\.hardware\.cameraMDM@2\.0-service                  u:object_r:vendor_hal_cameraMDM_default_exec:s0
 /vendor/lib64/libipebpsstriping(170)?\.so                                       u:object_r:same_process_hal_file:s0
+/vendor/lib64/libubwcp\.so                                                      u:object_r:same_process_hal_file:s0
 
 # Charging
 /dev/oplus_chg                                                               u:object_r:oplus_charger_device:s0
