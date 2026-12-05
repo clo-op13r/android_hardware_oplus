@@ -28,15 +28,16 @@ public final class TouchSettingsProvider extends EntriesProvider {
     private static final int PRIMARY_PANEL = 0;
     // OplusTouch game switch and glove mode node IDs.
     private static final int GAME_SWITCH = 26;
+    private static final int REPORT_RATE = 182;
     private static final int GLOVE_MODE = 192;
 
     @Override
     protected List<EntryController> createEntryControllers() {
         return List.of(
-                new TouchSwitch("oplus_high_touch_polling_rate", GAME_SWITCH,
-                        R.string.polling_title, R.string.polling_description),
-                new TouchSwitch("oplus_glove_mode", GLOVE_MODE,
-                        R.string.glove_title, R.string.glove_description));
+                new TouchSwitch("oplus_high_touch_polling_rate",
+                        R.string.polling_title, R.string.polling_description, GAME_SWITCH, REPORT_RATE),
+                new TouchSwitch("oplus_glove_mode",
+                        R.string.glove_title, R.string.glove_description, GLOVE_MODE));
     }
 
     @Override
@@ -77,8 +78,10 @@ public final class TouchSettingsProvider extends EntriesProvider {
         if (response == null) {
             return null;
         }
-        // Avalon appends high_frame_support and high_frame_value after the game mode.
-        int separator = response.indexOf(',');
+        // Some devices append metadata after ',' (game mode) or ':' (glove mode e.g. "0:0").
+        int comma = response.indexOf(',');
+        int colon = response.indexOf(':');
+        int separator = comma < 0 ? colon : (colon < 0 ? comma : Math.min(comma, colon));
         String mode = separator < 0 ? response : response.substring(0, separator);
         return switch (mode.trim()) {
             case "0" -> false;
@@ -89,13 +92,13 @@ public final class TouchSettingsProvider extends EntriesProvider {
 
     private final class TouchSwitch extends EntryController implements ProviderSwitch {
         private final String key;
-        private final int node;
+        private final int[] nodes;
         private final int title;
         private final int summary;
 
-        TouchSwitch(String key, int node, int title, int summary) {
+        TouchSwitch(String key, int title, int summary, int... nodes) {
             this.key = key;
-            this.node = node;
+            this.nodes = nodes;
             this.title = title;
             this.summary = summary;
         }
@@ -107,7 +110,7 @@ public final class TouchSettingsProvider extends EntriesProvider {
 
         @Override
         protected MetaData getMetaData() {
-            if (node != GAME_SWITCH) {
+            if (!"oplus_high_touch_polling_rate".equals(key)) {
                 return new MetaData(DISPLAY_CATEGORY).setTitle(title).setSummary(summary);
             }
             return new MetaData(DISPLAY_CATEGORY) {
@@ -120,8 +123,21 @@ public final class TouchSettingsProvider extends EntriesProvider {
             }.setTitle(title).setSummary(summary);
         }
 
+        private int resolveNode(IOplusTouch touch) throws RemoteException {
+            if (touch == null) {
+                return -1;
+            }
+            for (int candidate : nodes) {
+                if (touch.isTouchNodeSupport(PRIMARY_PANEL, candidate) > 0) {
+                    return candidate;
+                }
+            }
+            return -1;
+        }
+
         private Boolean readState(IOplusTouch touch) throws RemoteException {
-            if (touch == null || touch.isTouchNodeSupport(PRIMARY_PANEL, node) <= 0) {
+            final int node = resolveNode(touch);
+            if (node < 0) {
                 return null;
             }
             return parseState(touch.touchReadNodeFile(PRIMARY_PANEL, node));
@@ -131,7 +147,7 @@ public final class TouchSettingsProvider extends EntriesProvider {
             try {
                 return readState(getTouch());
             } catch (RemoteException | RuntimeException e) {
-                Log.w(TAG, "Could not read touch node " + node, e);
+                Log.w(TAG, "Could not read touch node for " + key, e);
                 return null;
             }
         }
@@ -145,7 +161,11 @@ public final class TouchSettingsProvider extends EntriesProvider {
         public synchronized boolean onSwitchCheckedChanged(boolean checked) {
             try {
                 final IOplusTouch touch = getTouch();
-                final Boolean current = readState(touch);
+                final int node = resolveNode(touch);
+                if (node < 0) {
+                    return false;
+                }
+                final Boolean current = parseState(touch.touchReadNodeFile(PRIMARY_PANEL, node));
                 if (current == null) {
                     return false;
                 }
@@ -156,7 +176,7 @@ public final class TouchSettingsProvider extends EntriesProvider {
                 return result >= 0 && Boolean.valueOf(checked).equals(
                         parseState(touch.touchReadNodeFile(PRIMARY_PANEL, node)));
             } catch (RemoteException | RuntimeException e) {
-                Log.w(TAG, "Could not update touch node " + node, e);
+                Log.w(TAG, "Could not update touch node " + key, e);
                 return false;
             }
         }
