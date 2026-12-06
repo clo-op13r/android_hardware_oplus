@@ -36,25 +36,33 @@ int main() {
     if (!AServiceManager_isDeclared(kEsimServiceName)) {
         return EXIT_SUCCESS;
     }
-    {
-        auto esim = IOplusEsim::fromBinder(
-                ndk::SpAIBinder(AServiceManager_waitForService(kEsimServiceName)));
-        if (!esim) {
-            LOG(ERROR) << "Failed to get service " << kEsimServiceName;
-            return EXIT_FAILURE;
-        }
-        auto status = esim->initEsimGpio();
-        if (!status.isOk()) {
-            LOG(WARNING) << "initEsimGpio failed: " << status.getDescription();
-        }
-        int32_t gpioRes = -1;
-        status = esim->setEsimGpio(1, &gpioRes);
-        if (!status.isOk()) {
-            LOG(ERROR) << "setEsimGpio(1) failed: " << status.getDescription();
-            return EXIT_FAILURE;
-        }
-        LOG(INFO) << "setEsimGpio(1) returned " << gpioRes;
+
+    auto esim = IOplusEsim::fromBinder(
+            ndk::SpAIBinder(AServiceManager_waitForService(kEsimServiceName)));
+    if (!esim) {
+        LOG(ERROR) << "Failed to get service " << kEsimServiceName;
+        return EXIT_FAILURE;
     }
+
+    int32_t prevGpio = -1;
+    auto status = esim->getEsimGpio(&prevGpio);
+    if (!status.isOk()) {
+        LOG(WARNING) << "getEsimGpio failed: " << status.getDescription();
+    } else {
+        LOG(INFO) << "getEsimGpio returned " << prevGpio;
+    }
+
+    status = esim->initEsimGpio();
+    if (!status.isOk()) {
+        LOG(WARNING) << "initEsimGpio failed: " << status.getDescription();
+    }
+    int32_t gpioRes = -1;
+    status = esim->setEsimGpio(1, &gpioRes);
+    if (!status.isOk()) {
+        LOG(ERROR) << "setEsimGpio(1) failed: " << status.getDescription();
+        return EXIT_FAILURE;
+    }
+    LOG(INFO) << "setEsimGpio(1) returned " << gpioRes;
 
     int rc = EXIT_SUCCESS;
     for (auto i = 0; i < kMaxSimSlot; ++i) {
@@ -77,10 +85,10 @@ int main() {
         bool succeed = false;
         for (auto retry = 30; retry > 0; --retry) {
             result = -1;
-            auto status = radio->setModemEsimStatus(kOplusRilSerial, true);
-            if (!status.isOk()) {
+            auto radioStatus = radio->setModemEsimStatus(kOplusRilSerial, true);
+            if (!radioStatus.isOk()) {
                 LOG(ERROR) << "setModemEsimStatus failed for SIM" << i << ": "
-                           << status.getDescription();
+                           << radioStatus.getDescription();
                 std::this_thread::sleep_for(1s);
                 continue;
             }
@@ -96,6 +104,34 @@ int main() {
             break;
         }
         if (!succeed) rc = EXIT_FAILURE;
+    }
+
+    if (prevGpio != 1) {
+        int32_t uimRes = -1;
+        status = esim->setUimPower(0, &uimRes);
+        if (!status.isOk()) {
+            LOG(WARNING) << "setUimPower(0) failed: " << status.getDescription();
+        } else {
+            LOG(INFO) << "setUimPower(0) returned " << uimRes;
+        }
+
+        std::this_thread::sleep_for(200ms);
+
+        int32_t hotswapRes = -1;
+        status = esim->setHotswap(&hotswapRes);
+        if (!status.isOk()) {
+            LOG(WARNING) << "setHotswap failed: " << status.getDescription();
+        } else {
+            LOG(INFO) << "setHotswap returned " << hotswapRes;
+        }
+
+        uimRes = -1;
+        status = esim->setUimPower(1, &uimRes);
+        if (!status.isOk()) {
+            LOG(WARNING) << "setUimPower(1) failed: " << status.getDescription();
+        } else {
+            LOG(INFO) << "setUimPower(1) returned " << uimRes;
+        }
     }
 
     return rc;
