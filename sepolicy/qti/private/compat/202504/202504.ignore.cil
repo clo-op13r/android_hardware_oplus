@@ -6,6 +6,7 @@
 (typeattributeset new_objects
   ( new_objects
     horae
+    oplus_touch_settings_app
     osense_service
     system_fingerprint_prop
     system_oplus_iris_prop
