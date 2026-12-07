@@ -28,15 +28,19 @@ public final class TouchSettingsProvider extends EntriesProvider {
     private static final int PRIMARY_PANEL = 0;
     // OplusTouch game switch and glove mode node IDs.
     private static final int GAME_SWITCH = 26;
+    private static final int REPORT_RATE = 182;
     private static final int GLOVE_MODE = 192;
+    // REPORT_RATE takes Hz rather than a boolean ("1" maps to low-power mode).
+    private static final String[] REPORT_RATE_HIGH_CANDIDATES = {"360", "240"};
+    private static final int REPORT_RATE_MIN_HIGH_HZ = 180;
 
     @Override
     protected List<EntryController> createEntryControllers() {
         return List.of(
-                new TouchSwitch("oplus_high_touch_polling_rate", GAME_SWITCH,
-                        R.string.polling_title, R.string.polling_description),
-                new TouchSwitch("oplus_glove_mode", GLOVE_MODE,
-                        R.string.glove_title, R.string.glove_description));
+                new TouchSwitch("oplus_high_touch_polling_rate",
+                        R.string.polling_title, R.string.polling_description, GAME_SWITCH, REPORT_RATE),
+                new TouchSwitch("oplus_glove_mode",
+                        R.string.glove_title, R.string.glove_description, GLOVE_MODE));
     }
 
     @Override
@@ -74,13 +78,33 @@ public final class TouchSettingsProvider extends EntriesProvider {
     }
 
     static Boolean parseState(String response) {
+        return parseState(-1, response);
+    }
+
+    static Boolean parseState(int node, String response) {
         if (response == null) {
             return null;
         }
-        // Avalon appends high_frame_support and high_frame_value after the game mode.
-        int separator = response.indexOf(',');
-        String mode = separator < 0 ? response : response.substring(0, separator);
-        return switch (mode.trim()) {
+        // Some devices append metadata after ',' (game mode) or ':' (glove mode e.g. "0:0").
+        int comma = response.indexOf(',');
+        int colon = response.indexOf(':');
+        int separator = comma < 0 ? colon : (colon < 0 ? comma : Math.min(comma, colon));
+        String mode = (separator < 0 ? response : response.substring(0, separator)).trim();
+        if (node == REPORT_RATE) {
+            try {
+                int val = Integer.parseInt(mode);
+                if (val <= 1 || val == 120) {
+                    return false;
+                }
+                if (val >= REPORT_RATE_MIN_HIGH_HZ) {
+                    return true;
+                }
+                return null;
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return switch (mode) {
             case "0" -> false;
             case "1" -> true;
             default -> null;
@@ -89,13 +113,13 @@ public final class TouchSettingsProvider extends EntriesProvider {
 
     private final class TouchSwitch extends EntryController implements ProviderSwitch {
         private final String key;
-        private final int node;
+        private final int[] nodes;
         private final int title;
         private final int summary;
 
-        TouchSwitch(String key, int node, int title, int summary) {
+        TouchSwitch(String key, int title, int summary, int... nodes) {
             this.key = key;
-            this.node = node;
+            this.nodes = nodes;
             this.title = title;
             this.summary = summary;
         }
@@ -107,7 +131,7 @@ public final class TouchSettingsProvider extends EntriesProvider {
 
         @Override
         protected MetaData getMetaData() {
-            if (node != GAME_SWITCH) {
+            if (!"oplus_high_touch_polling_rate".equals(key)) {
                 return new MetaData(DISPLAY_CATEGORY).setTitle(title).setSummary(summary);
             }
             return new MetaData(DISPLAY_CATEGORY) {
@@ -120,18 +144,31 @@ public final class TouchSettingsProvider extends EntriesProvider {
             }.setTitle(title).setSummary(summary);
         }
 
+        private int resolveNode(IOplusTouch touch) throws RemoteException {
+            if (touch == null) {
+                return -1;
+            }
+            for (int candidate : nodes) {
+                if (touch.isTouchNodeSupport(PRIMARY_PANEL, candidate) > 0) {
+                    return candidate;
+                }
+            }
+            return -1;
+        }
+
         private Boolean readState(IOplusTouch touch) throws RemoteException {
-            if (touch == null || touch.isTouchNodeSupport(PRIMARY_PANEL, node) <= 0) {
+            final int node = resolveNode(touch);
+            if (node < 0) {
                 return null;
             }
-            return parseState(touch.touchReadNodeFile(PRIMARY_PANEL, node));
+            return parseState(node, touch.touchReadNodeFile(PRIMARY_PANEL, node));
         }
 
         synchronized Boolean readState() {
             try {
                 return readState(getTouch());
             } catch (RemoteException | RuntimeException e) {
-                Log.w(TAG, "Could not read touch node " + node, e);
+                Log.w(TAG, "Could not read touch node for " + key, e);
                 return null;
             }
         }
@@ -145,18 +182,33 @@ public final class TouchSettingsProvider extends EntriesProvider {
         public synchronized boolean onSwitchCheckedChanged(boolean checked) {
             try {
                 final IOplusTouch touch = getTouch();
-                final Boolean current = readState(touch);
+                final int node = resolveNode(touch);
+                if (node < 0) {
+                    return false;
+                }
+                final Boolean current = parseState(node, touch.touchReadNodeFile(PRIMARY_PANEL, node));
                 if (current == null) {
                     return false;
                 }
                 if (current == checked) {
                     return true;
                 }
-                int result = touch.touchWriteNodeFile(PRIMARY_PANEL, node, checked ? "1" : "0");
+                if (checked && node == REPORT_RATE) {
+                    for (String rate : REPORT_RATE_HIGH_CANDIDATES) {
+                        int result = touch.touchWriteNodeFile(PRIMARY_PANEL, node, rate);
+                        if (result >= 0 && Boolean.TRUE.equals(
+                                parseState(node, touch.touchReadNodeFile(PRIMARY_PANEL, node)))) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                final String value = checked ? "1" : "0";
+                int result = touch.touchWriteNodeFile(PRIMARY_PANEL, node, value);
                 return result >= 0 && Boolean.valueOf(checked).equals(
-                        parseState(touch.touchReadNodeFile(PRIMARY_PANEL, node)));
+                        parseState(node, touch.touchReadNodeFile(PRIMARY_PANEL, node)));
             } catch (RemoteException | RuntimeException e) {
-                Log.w(TAG, "Could not update touch node " + node, e);
+                Log.w(TAG, "Could not update touch node " + key, e);
                 return false;
             }
         }
