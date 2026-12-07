@@ -356,12 +356,16 @@ struct FusionLightProcessor::SharedState {
 
     void checkCwbStallLocked(std::chrono::nanoseconds event_time) {
         const auto last_capture =
-                screen_samples.empty() ? minimum_frame_start : screen_samples.back().frame_end;
+                pending_request_start > 0ns
+                        ? pending_request_start
+                        : (screen_samples.empty() ? minimum_frame_start
+                                                  : screen_samples.back().frame_end);
         if (!cwb_failed && last_capture > 0ns && event_time > last_capture &&
             event_time - last_capture > config.cwb.screenshot_period * kCaptureStallPeriods) {
             LOG(WARNING) << "FusionLight CWB stalled since_ns=" << last_capture.count()
                          << " event_ns=" << event_time.count();
             cwb_failed = true;
+            pending_request_start = 0ns;
             finishWaitingLocked();
         }
     }
@@ -387,7 +391,7 @@ struct FusionLightProcessor::SharedState {
             return false;
         }
         const auto age = event_time - sample->frame_end;
-        if (cwb_failed && age > config.cwb.screenshot_period * kSampleGracePeriods) {
+        if (age > config.cwb.screenshot_period * kSampleGracePeriods) {
             return false;
         }
         calibrateWithSampleLocked(pending_event, *sample);
@@ -445,6 +449,7 @@ struct FusionLightProcessor::SharedState {
     std::deque<Event> delivery;
     std::deque<CwbSample> screen_samples;
     std::chrono::nanoseconds minimum_frame_start{0};
+    std::chrono::nanoseconds pending_request_start{0};
     int32_t brightness = -1;
     bool active = false;
     bool available = false;
@@ -517,6 +522,7 @@ void FusionLightProcessor::setEnabled(bool enabled) {
             state_->waiting_for_sample.reset();
             state_->delivery.clear();
             state_->minimum_frame_start = 0ns;
+            state_->pending_request_start = 0ns;
             state_->brightness = -1;
             state_->cwb_failed = false;
         }
@@ -534,6 +540,7 @@ void FusionLightProcessor::setEnabled(bool enabled) {
         state_->waiting_for_sample.reset();
         state_->delivery.clear();
         state_->minimum_frame_start = 0ns;
+        state_->pending_request_start = 0ns;
         state_->brightness = -1;
         state_->cwb_failed = false;
     }
@@ -575,6 +582,7 @@ void FusionLightProcessor::processScreenOff(Event event, const Channels& raw_cha
             should_dispatch = state_->startDispatchLocked();
             state_->screen_samples.clear();
             state_->minimum_frame_start = 0ns;
+            state_->pending_request_start = 0ns;
             state_->brightness = brightness;
             state_->cwb_failed = false;
         }
@@ -635,6 +643,7 @@ void FusionLightProcessor::process(const Event& event, int32_t fusion_light_hand
     bool start_sampler;
     {
         std::lock_guard lifecycle_lock(lifecycle_mutex_);
+        bool request_sample = false;
         {
             std::lock_guard lock(state_->mutex);
             if (!state_->active) {
@@ -644,23 +653,31 @@ void FusionLightProcessor::process(const Event& event, int32_t fusion_light_hand
             start_sampler = state_->brightness <= 0;
             if (start_sampler) {
                 state_->minimum_frame_start = event_time;
+                state_->pending_request_start = 0ns;
+                state_->cwb_failed = false;
+            } else if (brightness_changed) {
                 state_->cwb_failed = false;
             }
             state_->checkCwbStallLocked(event_time);
             if (brightness_changed) {
                 state_->finishWaitingLocked();
                 state_->brightness = brightness;
+                request_sample = true;
+                if (state_->pending_request_start == 0ns) {
+                    state_->pending_request_start = event_time;
+                }
             }
         }
         if (start_sampler) {
             sampler_.start();
         }
-        if (brightness_changed) {
+        if (request_sample) {
             sampler_.requestSample();
         }
     }
 
     bool should_dispatch = false;
+    bool request_sample = false;
     {
         std::lock_guard lock(state_->mutex);
         if (!state_->active) {
@@ -675,8 +692,15 @@ void FusionLightProcessor::process(const Event& event, int32_t fusion_light_hand
             state_->enqueueDeliveryLocked(std::move(pending_event.event));
         } else {
             state_->waiting_for_sample = std::move(pending_event);
+            request_sample = true;
+            if (state_->pending_request_start == 0ns) {
+                state_->pending_request_start = event_time;
+            }
         }
         should_dispatch = state_->startDispatchLocked();
+    }
+    if (request_sample) {
+        sampler_.requestSample();
     }
     if (should_dispatch) {
         state_->dispatch();
@@ -710,6 +734,7 @@ FusionLightProcessor::FusionLightProcessor(EmitCallback emit_callback)
               if (!shared_state->active) {
                   return;
               }
+              shared_state->pending_request_start = 0ns;
               if (!sample.has_value() || sample->frame_start <= 0ns ||
                   sample->frame_end <= sample->frame_start) {
                   shared_state->cwb_failed = true;
