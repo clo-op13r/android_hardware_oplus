@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+
+    <!-- Alert slider -->
+    <string name="alert_slider_category_title">Переключатель режимов</string>
+    <string name="alert_slider_selection_dialog_title">Действие</string>
+    <string name="alert_slider_top_position">Верхнее положение</string>
+    <string name="alert_slider_middle_position">Среднее положение</string>
+    <string name="alert_slider_bottom_position">Нижнее положение</string>
+    <string name="alert_slider_mode_none">Нет</string>
+    <string name="alert_slider_mode_silent">Без звука</string>
+    <string name="alert_slider_mode_normal">Обычный</string>
+    <string name="alert_slider_mode_vibration">Вибрация</string>
+    <string name="alert_slider_mode_dnd_priority_only">Только важные</string>
+    <string name="alert_slider_mode_dnd_total_silence">Полная тишина</string>
+    <string name="alert_slider_mode_dnd_alarms_only">Только будильники</string>
+    <string name="alert_slider_mode_torch_on">Включить фонарик</string>
+    <string name="alert_slider_mode_torch_off">Выключить фонарик</string>
+    <string name="alert_slider_mute_media_title">Отключать звук мультимедиа</string>
+    <string name="alert_slider_mute_media_summary">Отключать звук мультимедиа при переходе в режим «Без звука»</string>
+    <string name="alert_slider_notification_dialog_title">Показывать окно переключателя</string>
+    <string name="alert_slider_notification_dialog_summary">Отображать диалоговое окно при изменении положения переключателя режимов</string>
+
+</resources>

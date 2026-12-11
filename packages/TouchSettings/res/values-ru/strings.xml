@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Настройки сенсорного экрана</string>
+    <string name="polling_title">Высокая частота опроса сенсора</string>
+    <string name="polling_description">Запрашивать игровой режим сенсорного экрана.</string>
+    <string name="glove_title">Режим в перчатках</string>
+    <string name="glove_description">Повысить чувствительность экрана для работы в перчатках.</string>
+    <string name="write_failed">Сенсорный экран не подтвердил запрошенное изменение</string>
+</resources>
