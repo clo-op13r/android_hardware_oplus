@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Пробуждение касанием</string>
+    <string name="touch_controls_title">Сенсорное управление</string>
+    <string name="double_tap_title">Двойное касание для пробуждения</string>
+    <string name="single_tap_title">Одиночное касание для пробуждения</string>
+    <string name="write_failed">Не удалось сохранить настройку пробуждения касанием</string>
+</resources>
