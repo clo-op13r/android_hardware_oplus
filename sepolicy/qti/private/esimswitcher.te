@@ -1,9 +1,0 @@
-type esimswitcher, domain, coredomain;
-type esimswitcher_exec, exec_type, system_file_type, file_type;
-
-init_daemon_domain(esimswitcher)
-
-binder_use(esimswitcher)
-
-hal_client_domain(esimswitcher, hal_telephony)
-hal_client_domain(esimswitcher, vendor_hal_oplus_esim)
