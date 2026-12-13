@@ -61,6 +61,7 @@ class Sensor {
     Result injectEvent(const Event& event);
 
   protected:
+    void start();
     virtual void run();
     virtual std::vector<Event> readEvents();
     static void startThread(Sensor* sensor);

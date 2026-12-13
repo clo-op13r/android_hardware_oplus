@@ -35,11 +35,12 @@ static bool readFpState(int fd, int& screenX, int& screenY) {
         return false;
     }
 
-    rc = read(fd, &buffer, sizeof(buffer));
-    if (rc < 0) {
+    rc = read(fd, buffer, sizeof(buffer) - 1);
+    if (rc <= 0) {
         ALOGE("failed to read state: %d", rc);
         return false;
     }
+    buffer[rc] = '\0';
 
     rc = sscanf(buffer, "%d,%d,%d", &screenX, &screenY, &state);
     if (rc < 0) {
@@ -72,6 +73,7 @@ Sensor::Sensor(int32_t sensorHandle, ISensorsEventCallback* callback)
     : mIsEnabled(false),
       mSamplingPeriodNs(0),
       mLastSampleTimeNs(0),
+      mStopThread(false),
       mCallback(callback),
       mMode(OperationMode::NORMAL) {
     mSensorInfo.sensorHandle = sensorHandle;
@@ -83,6 +85,9 @@ Sensor::Sensor(int32_t sensorHandle, ISensorsEventCallback* callback)
     mSensorInfo.fifoMaxEventCount = 0;
     mSensorInfo.requiredPermission = "";
     mSensorInfo.flags = 0;
+}
+
+void Sensor::start() {
     mRunThread = std::thread(startThread, this);
 }
 
@@ -95,7 +100,9 @@ Sensor::~Sensor() {
         mIsEnabled = false;
         mWaitCV.notify_all();
     }
-    mRunThread.join();
+    if (mRunThread.joinable()) {
+        mRunThread.join();
+    }
 }
 
 const SensorInfo& Sensor::getSensorInfo() const {
@@ -223,7 +230,7 @@ OneShotSensor::OneShotSensor(int32_t sensorHandle, ISensorsEventCallback* callba
 }
 
 UdfpsSensor::UdfpsSensor(int32_t sensorHandle, ISensorsEventCallback* callback)
-    : OneShotSensor(sensorHandle, callback) {
+    : OneShotSensor(sensorHandle, callback), mWaitPipeFd{-1, -1}, mPollFd(-1) {
     mSensorInfo.name = "UDFPS Sensor";
     mSensorInfo.type =
             static_cast<SensorType>(static_cast<int32_t>(SensorType::DEVICE_PRIVATE_BASE) + 1);
@@ -235,7 +242,7 @@ UdfpsSensor::UdfpsSensor(int32_t sensorHandle, ISensorsEventCallback* callback)
 
     int rc;
 
-    rc = pipe(mWaitPipeFd);
+    rc = pipe2(mWaitPipeFd, O_NONBLOCK);
     if (rc < 0) {
         mWaitPipeFd[0] = -1;
         mWaitPipeFd[1] = -1;
@@ -261,10 +268,33 @@ UdfpsSensor::UdfpsSensor(int32_t sensorHandle, ISensorsEventCallback* callback)
             .fd = mPollFd,
             .events = POLLERR | POLLPRI,
     };
+
+    start();
 }
 
 UdfpsSensor::~UdfpsSensor() {
-    interruptPoll();
+    {
+        std::lock_guard<std::mutex> lock(mRunMutex);
+        mStopThread = true;
+        mIsEnabled = false;
+        interruptPoll();
+        mWaitCV.notify_all();
+    }
+    if (mRunThread.joinable()) {
+        mRunThread.join();
+    }
+    if (mPollFd >= 0) {
+        close(mPollFd);
+        mPollFd = -1;
+    }
+    if (mWaitPipeFd[0] >= 0) {
+        close(mWaitPipeFd[0]);
+        mWaitPipeFd[0] = -1;
+    }
+    if (mWaitPipeFd[1] >= 0) {
+        close(mWaitPipeFd[1]);
+        mWaitPipeFd[1] = -1;
+    }
 }
 
 void UdfpsSensor::activate(bool enable) {
@@ -273,7 +303,9 @@ void UdfpsSensor::activate(bool enable) {
     if (mIsEnabled != enable) {
         mIsEnabled = enable;
 
-        interruptPoll();
+        if (!enable) {
+            interruptPoll();
+        }
         mWaitCV.notify_all();
     }
 }
@@ -305,13 +337,17 @@ void UdfpsSensor::run() {
                 continue;
             }
 
-            if (mPolls[1].revents == mPolls[1].events && readFpState(mPollFd, mScreenX, mScreenY) &&
-                reportEvent) {
-                mIsEnabled = false;
-                mCallback->postEvents(readEvents(), isWakeUpSensor());
-            } else if (mPolls[0].revents == mPolls[0].events) {
-                char buf;
-                read(mWaitPipeFd[0], &buf, sizeof(buf));
+            if (mPolls[1].revents & (POLLPRI | POLLERR)) {
+                if (readFpState(mPollFd, mScreenX, mScreenY) && reportEvent) {
+                    mIsEnabled = false;
+                    mCallback->postEvents(readEvents(), isWakeUpSensor());
+                }
+            }
+            if (mPolls[0].revents & POLLIN) {
+                char buf[32];
+                while (read(mWaitPipeFd[0], buf, sizeof(buf)) > 0) {
+                    // Drain wake pipe.
+                }
             }
 
             reportEvent = true;
