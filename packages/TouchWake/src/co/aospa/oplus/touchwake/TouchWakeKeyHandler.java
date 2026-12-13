@@ -134,19 +134,34 @@ public final class TouchWakeKeyHandler implements DeviceKeyHandler {
             final int prefix = hex.startsWith("0x") || hex.startsWith("0X") ? 2 : 0;
             final int current = Integer.parseUnsignedInt(hex.substring(prefix), 16);
             final int desired = (current & ~TAP_MASK) | mEnabledTaps;
-            if (mEnabledTaps != 0
-                    && touch.touchWriteNodeFile(PRIMARY_PANEL, GESTURE_ENABLE_NODE, "1") < 0) {
-                Log.w(TAG, "Could not enable hardware gestures");
+            if (mEnabledTaps != 0 && !setGestureGate(touch, "1")) {
                 return;
             }
-            if ((mEnabledTaps != 0 || desired != current)
+            if (desired != current
                     && touch.touchWriteNodeFile(PRIMARY_PANEL, GESTURE_MASK_NODE,
                             Integer.toUnsignedString(desired)) < 0) {
                 Log.w(TAG, "Could not update the touchscreen gesture mask");
+                return;
+            }
+
+            // Only turn off the shared gesture gate when we removed its last gesture.
+            if (desired == 0 && current != 0) {
+                setGestureGate(touch, "0");
             }
         } catch (RemoteException | RuntimeException e) {
             Log.w(TAG, "Could not apply the touch wake settings", e);
         }
+    }
+
+    private static boolean setGestureGate(IOplusTouch touch, String target)
+            throws RemoteException {
+        final String state = touch.touchReadNodeFile(PRIMARY_PANEL, GESTURE_ENABLE_NODE);
+        if ((state == null || !target.equals(state.trim()))
+                && touch.touchWriteNodeFile(PRIMARY_PANEL, GESTURE_ENABLE_NODE, target) < 0) {
+            Log.w(TAG, "Could not update the hardware gesture gate");
+            return false;
+        }
+        return true;
     }
 
     private static IOplusTouch getTouch() {

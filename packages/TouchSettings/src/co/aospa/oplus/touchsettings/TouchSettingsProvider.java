@@ -93,7 +93,7 @@ public final class TouchSettingsProvider extends EntriesProvider {
         if (node == REPORT_RATE) {
             try {
                 int val = Integer.parseInt(mode);
-                if (val <= 1 || val == 120) {
+                if (val == 0 || val == 1 || val == 120) {
                     return false;
                 }
                 if (val >= REPORT_RATE_MIN_HIGH_HZ) {
@@ -144,29 +144,28 @@ public final class TouchSettingsProvider extends EntriesProvider {
             }.setTitle(title).setSummary(summary);
         }
 
-        private int resolveNode(IOplusTouch touch) throws RemoteException {
+        private record TouchNode(int id, boolean enabled) {}
+
+        private TouchNode findReadableNode(IOplusTouch touch) throws RemoteException {
             if (touch == null) {
-                return -1;
+                return null;
             }
             for (int candidate : nodes) {
                 if (touch.isTouchNodeSupport(PRIMARY_PANEL, candidate) > 0) {
-                    return candidate;
+                    Boolean state = parseState(candidate,
+                            touch.touchReadNodeFile(PRIMARY_PANEL, candidate));
+                    if (state != null) {
+                        return new TouchNode(candidate, state);
+                    }
                 }
             }
-            return -1;
-        }
-
-        private Boolean readState(IOplusTouch touch) throws RemoteException {
-            final int node = resolveNode(touch);
-            if (node < 0) {
-                return null;
-            }
-            return parseState(node, touch.touchReadNodeFile(PRIMARY_PANEL, node));
+            return null;
         }
 
         synchronized Boolean readState() {
             try {
-                return readState(getTouch());
+                final TouchNode node = findReadableNode(getTouch());
+                return node == null ? null : node.enabled();
             } catch (RemoteException | RuntimeException e) {
                 Log.w(TAG, "Could not read touch node for " + key, e);
                 return null;
@@ -182,17 +181,14 @@ public final class TouchSettingsProvider extends EntriesProvider {
         public synchronized boolean onSwitchCheckedChanged(boolean checked) {
             try {
                 final IOplusTouch touch = getTouch();
-                final int node = resolveNode(touch);
-                if (node < 0) {
+                final TouchNode control = findReadableNode(touch);
+                if (control == null) {
                     return false;
                 }
-                final Boolean current = parseState(node, touch.touchReadNodeFile(PRIMARY_PANEL, node));
-                if (current == null) {
-                    return false;
-                }
-                if (current == checked) {
+                if (control.enabled() == checked) {
                     return true;
                 }
+                final int node = control.id();
                 if (checked && node == REPORT_RATE) {
                     for (String rate : REPORT_RATE_HIGH_CANDIDATES) {
                         int result = touch.touchWriteNodeFile(PRIMARY_PANEL, node, rate);
