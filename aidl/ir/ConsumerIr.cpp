@@ -33,18 +33,22 @@ ConsumerIr::ConsumerIr() : supportedFreqs({{MIN_FREQ, MAX_FREQ}}) {}
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
     }
 
-    int32_t totalTime = 0;
+    if (pattern.empty()) {
+        LOG(ERROR) << "Empty pattern";
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+    }
+
+    int64_t totalTime = 0;
     for (int32_t value : pattern) {
         if (value < 0) {
             LOG(ERROR) << "Invalid pattern value: " << value;
             return ::ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
         }
         totalTime += value;
-    }
-
-    if (totalTime > MAX_PATTERN_TIME) {
-        LOG(ERROR) << "Pattern is too long: " << totalTime << " us";
-        return ::ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+        if (totalTime > MAX_PATTERN_TIME) {
+            LOG(ERROR) << "Pattern is too long: " << totalTime << " us";
+            return ::ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+        }
     }
 
     ::android::base::unique_fd fd(open("/dev/oplus_consumer_ir", O_WRONLY));
