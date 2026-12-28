@@ -7,11 +7,18 @@
 
 #include <aidl/vendor/oplus/hardware/radio/BnOplusRadioResponse.h>
 
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <optional>
+
 namespace aidl::vendor::oplus::hardware::radio {
 
 class OplusRadioResponse : public BnOplusRadioResponse {
   public:
-    explicit OplusRadioResponse(int32_t& result);
+    OplusRadioResponse() = default;
+    void reset();
+    std::optional<int32_t> waitForResult(std::chrono::milliseconds timeout);
     ndk::ScopedAStatus setCallbackExtResponse() override;
     ndk::ScopedAStatus setNrModeResponse(const OplusRadioResponseInfo& info,
                                          int32_t result) override;
@@ -82,7 +89,10 @@ class OplusRadioResponse : public BnOplusRadioResponse {
             const OplusRadioResponseInfo& info, const std::vector<int32_t>& retryCount) override;
 
   private:
-    int32_t& result_;
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    bool completed_ = false;
+    int32_t result_ = -1;
 };
 
 };  // namespace aidl::vendor::oplus::hardware::radio

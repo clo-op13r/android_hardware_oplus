@@ -66,14 +66,15 @@ int main() {
             continue;
         }
 
-        int32_t result = 0;
-        auto resp_cb = ndk::SharedRefBase::make<OplusRadioResponse>(result);
+        auto resp_cb = ndk::SharedRefBase::make<OplusRadioResponse>();
         radio->setCallback(resp_cb, nullptr);
 
         bool succeed = false;
         for (auto retry = 100; retry > 0; --retry) {
+            resp_cb->reset();
             auto status = radio->setNrMode(kOplusRilSerial, mode);
-            if (!status.isOk() || result != 0) {
+            auto result = status.isOk() ? resp_cb->waitForResult(5s) : std::nullopt;
+            if (!status.isOk() || !result.has_value() || *result != 0) {
                 LOG(ERROR) << "setNrMode failed for SIM" << i
                            << ", (remaining retries: " << retry - 1 << ")";
                 std::this_thread::sleep_for(1s);
