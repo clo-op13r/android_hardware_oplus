@@ -18,6 +18,10 @@
 
 #include <android/hardware/sensors/2.1/types.h>
 #include <log/log.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <cstring>
 
 using ::android::hardware::sensors::V2_1::implementation::ISensorsSubHal;
 using ::android::hardware::sensors::V2_1::subhal::implementation::SensorsSubHal;
@@ -112,7 +116,17 @@ Return<void> SensorsSubHal::debug(const hidl_handle& fd, const hidl_vec<hidl_str
         return Void();
     }
 
-    FILE* out = fdopen(dup(fd->data[0]), "w");
+    int dupFd = dup(fd->data[0]);
+    if (dupFd < 0) {
+        ALOGE("%s: failed to dup fd: %s", __FUNCTION__, strerror(errno));
+        return Void();
+    }
+    FILE* out = fdopen(dupFd, "w");
+    if (out == nullptr) {
+        ALOGE("%s: failed to fdopen dup fd: %s", __FUNCTION__, strerror(errno));
+        close(dupFd);
+        return Void();
+    }
 
     if (args.size() != 0) {
         fprintf(out,
