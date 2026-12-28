@@ -13,6 +13,7 @@
 #include <android-base/properties.h>
 #include <android-base/strings.h>
 
+#include <android/binder_status.h>
 #include <dlfcn.h>
 
 using android::base::GetIntProperty;
@@ -121,14 +122,18 @@ SensorProps SensorPropsInit(SensorProps props) {
 }
 }  // anonymous namespace
 
-extern "C" void
+extern "C" binder_status_t
 _ZNK4aidl7android8hardware10biometrics11fingerprint11SensorProps13writeToParcelEP7AParcel(
-        SensorProps* thisptr, AParcel* parcel) {
+        const SensorProps* thisptr, AParcel* parcel) {
     static auto props = SensorPropsInit(*thisptr);
     static auto writeToParcel = reinterpret_cast<
             typeof(_ZNK4aidl7android8hardware10biometrics11fingerprint11SensorProps13writeToParcelEP7AParcel)*>(
             dlsym(RTLD_NEXT, __func__));
+    if (!writeToParcel) {
+        LOG(ERROR) << "Failed to resolve SensorProps::writeToParcel: " << dlerror();
+        return STATUS_UNKNOWN_ERROR;
+    }
 
     LOG(DEBUG) << "Original props=" << thisptr->toString() << ", new props=" << props.toString();
-    writeToParcel(&props, parcel);
+    return writeToParcel(&props, parcel);
 }
