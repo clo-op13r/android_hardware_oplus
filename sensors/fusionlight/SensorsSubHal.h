@@ -5,14 +5,13 @@
 
 #pragma once
 
-#include <memory>
+#include <atomic>
+#include <deque>
 #include <mutex>
-#include <set>
-#include <vector>
 
 #include <V2_1/SubHal.h>
 
-#include <SensorsPlugin.h>
+#include "FusionLightProcessor.h"
 
 namespace android {
 namespace hardware {
@@ -20,17 +19,17 @@ namespace sensors {
 namespace V2_1 {
 namespace subhal {
 namespace implementation {
-namespace oplus {
+namespace fusionlight {
 
 using ::android::hardware::sensors::V1_0::OperationMode;
 using ::android::hardware::sensors::V1_0::RateLevel;
+using ::android::hardware::sensors::V1_0::Result;
 using ::android::hardware::sensors::V1_0::SharedMemInfo;
-using ::android::hardware::sensors::V2_0::implementation::ScopedWakelock;
+using ::android::hardware::sensors::V2_1::Event;
 using ::android::hardware::sensors::V2_1::implementation::IHalProxyCallback;
 using ::android::hardware::sensors::V2_1::implementation::ISensorsSubHal;
 
-// Wraps the backend sub-HAL and passes requests and events through the registered plugins.
-class SensorsSubHal : public ISensorsSubHal, public IHalProxyCallback, public PluginHost {
+class SensorsSubHal : public ISensorsSubHal, public IHalProxyCallback {
   public:
     SensorsSubHal();
 
@@ -63,41 +62,30 @@ class SensorsSubHal : public ISensorsSubHal, public IHalProxyCallback, public Pl
     void postEvents(const std::vector<Event>& events, ScopedWakelock wakelock) override;
     ScopedWakelock createScopedWakelock(bool lock) override;
 
-    // PluginHost
-    int32_t addSensor(SensorInfo info) override;
-    void emitEvents(std::vector<Event> events) override;
-
   private:
-    class BackendControl : public SensorsControl {
-      public:
-        explicit BackendControl(ISensorsSubHal* backend) : backend_(backend) {}
-
-        Result activate(int32_t sensor_handle, bool enabled) override;
-        Result batch(int32_t sensor_handle, int64_t sampling_period_ns,
-                     int64_t max_report_latency_ns) override;
-        Result flush(int32_t sensor_handle) override;
-
-      private:
-        ISensorsSubHal* backend_;
+    enum class FlushTarget {
+        kRaw,
+        kFusionLight,
     };
 
-    void loadPlugins();
-    bool isVirtualSensor(int32_t sensor_handle) const;
-    sp<IHalProxyCallback> halProxyCallback();
+    void emitFusionEvent(Event event);
 
-    ISensorsSubHal* backend_ = nullptr;
-    std::unique_ptr<BackendControl> backend_control_;
-    SensorsControl* head_ = nullptr;
-
-    std::vector<std::unique_ptr<Plugin>> plugins_;
-    std::set<int32_t> backend_handles_;
-    std::vector<SensorInfo> virtual_sensors_;
-
-    std::mutex callback_mutex_;
+    std::unique_ptr<void, std::function<void(void*)>> lib_handle_;
+    V2_1::implementation::ISensorsSubHal* impl_;
     sp<IHalProxyCallback> hal_proxy_callback_;
+
+    FusionLightProcessor fusion_light_;
+    std::mutex control_mutex_;
+    std::mutex flush_call_mutex_;
+    std::mutex flush_mutex_;
+    std::deque<FlushTarget> pending_flushes_;
+    int32_t high_pwm_handle_ = -1;
+    int32_t fusion_light_handle_ = -1;
+    bool raw_enabled_ = false;
+    std::atomic_bool fusion_light_enabled_ = false;
 };
 
-}  // namespace oplus
+}  // namespace fusionlight
 }  // namespace implementation
 }  // namespace subhal
 }  // namespace V2_1
