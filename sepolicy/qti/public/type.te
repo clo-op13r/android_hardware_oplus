@@ -1,2 +1,5 @@
 # Horae
 type horae, domain, mlstrustedobject, coredomain;
+
+# OplusTouchSettings
+type oplus_touch_settings_app, domain, coredomain;
