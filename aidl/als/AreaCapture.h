@@ -8,6 +8,8 @@
 #include <aidl/vendor/lineage/oplus_als/BnAreaCapture.h>
 #include <ui/Rect.h>
 
+#include <mutex>
+
 namespace aidl {
 namespace vendor {
 namespace lineage {
@@ -22,6 +24,7 @@ class AreaCapture : public BnAreaCapture {
     static ::android::sp<::android::IBinder> getInternalDisplayToken();
 
     ::android::Rect m_screenshot_rect;
+    std::mutex m_capture_mutex;
 };
 
 }  // namespace oplus_als

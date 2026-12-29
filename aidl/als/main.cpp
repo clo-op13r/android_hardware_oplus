@@ -12,7 +12,7 @@
 using ::aidl::vendor::lineage::oplus_als::AreaCapture;
 
 int main() {
-    ABinderProcess_setThreadPoolMaxThreadCount(0);
+    ABinderProcess_setThreadPoolMaxThreadCount(4);
     ABinderProcess_startThreadPool();
     std::shared_ptr<AreaCapture> ac = ndk::SharedRefBase::make<AreaCapture>();
 
